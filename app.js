@@ -33,12 +33,312 @@ function send(to, data) {
   if (to) post({ cmd: 'MESSAGE', protocol: 'TCP', to, data });
 }
 
+// ========================
+// Nhạc chung (YouTube)
+//
+// OWNER giữ danh sách và điều khiển. Mọi người có thể gửi yêu cầu thêm bài.
+// idx === queue.length nghĩa là đã phát hết (không có bài hiện tại).
+// Mọi máy đều tải player (tắt tiếng) để chạy đúng tiến độ; mỗi người tự bật tiếng.
+
+const MUSIC_MAX = 50;
+const ID_RE = /^[\w-]{11}$/;
+const YT_STATE = { ENDED: 0, PLAYING: 1 };
+
+let music = { queue: [], idx: 0, playing: false, pos: 0, posAt: 0 };
+let listening = false;
+let player = null;
+let playerReady = false;
+let curKey = null;
+
+function parseVideoId(text) {
+  const s = text.trim();
+  if (ID_RE.test(s)) return s;
+  let url;
+  try {
+    url = new URL(s);
+  } catch (e) {
+    return '';
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return '';
+  const host = url.hostname.replace(/^(www|m|music)\./, '');
+  let id = '';
+  if (host === 'youtu.be') {
+    [id] = url.pathname.slice(1).split('/');
+  } else if (host === 'youtube.com') {
+    if (url.pathname === '/watch') id = url.searchParams.get('v') || '';
+    else {
+      const m = url.pathname.match(/^\/(shorts|embed|live)\/([\w-]{11})/);
+      if (m) [, , id] = m;
+    }
+  }
+  return ID_RE.test(id) ? id : '';
+}
+
+// Dữ liệu nhạc nhận từ mạng hoặc từ localStorage đều đi qua đây
+function cleanMusic(m) {
+  if (!m || !Array.isArray(m.queue)) return null;
+  const queue = m.queue
+    .filter(t => t && typeof t.id === 'string' && ID_RE.test(t.id))
+    .slice(0, MUSIC_MAX)
+    .map((t, i) => ({ k: Number(t.k) || i + 1, id: t.id, title: String(t.title || '').slice(0, 100) }));
+  const idx = Math.min(Math.max(0, Math.floor(Number(m.idx)) || 0), queue.length);
+  return {
+    queue,
+    idx,
+    playing: !!m.playing && idx < queue.length,
+    pos: Math.max(0, Number(m.pos) || 0),
+    posAt: Date.now(),
+  };
+}
+
+function ownerPos() {
+  const track = music.queue[music.idx];
+  if (!playerReady || !track || curKey !== track.k) return 0;
+  return player.getCurrentTime() || 0;
+}
+
+const musicSnapshot = () => ({
+  queue: music.queue,
+  idx: music.idx,
+  playing: music.playing,
+  pos: ownerPos(),
+});
+
+// Vị trí mà người nghe (không phải OWNER) nên đang ở
+function guestPos() {
+  return music.playing ? music.pos + (Date.now() - music.posAt) / 1000 : music.pos;
+}
+
+function applyVolume() {
+  if (!playerReady) return;
+  if (listening && !minimized) player.unMute();
+  else player.mute();
+}
+
+function ensurePlayer() {
+  if (player || window.__ytLoading) return;
+  window.__ytLoading = true;
+  window.onYouTubeIframeAPIReady = () => {
+    player = new window.YT.Player('player', {
+      host: 'https://www.youtube-nocookie.com',
+      width: '320',
+      height: '200',
+      playerVars: { controls: 0, disablekb: 1, playsinline: 1, rel: 0, origin: window.location.origin },
+      events: {
+        onReady: () => {
+          playerReady = true;
+          player.mute();
+          applyVolume();
+          applyMusic();
+        },
+        onStateChange: onPlayerState,
+        onError: onPlayerError,
+      },
+    });
+  };
+  const script = document.createElement('script');
+  script.src = 'https://www.youtube.com/iframe_api';
+  script.onerror = () => {
+    window.__ytLoading = false;
+    $('mmsg').textContent = 'Không tải được trình phát YouTube';
+  };
+  document.head.append(script);
+}
+
+// Đưa player về đúng trạng thái `music`
+function applyMusic() {
+  const track = music.queue[music.idx];
+  if (!track) {
+    if (playerReady) player.stopVideo();
+    curKey = null;
+    return;
+  }
+  ensurePlayer();
+  if (!playerReady) return; // onReady sẽ gọi lại
+  const pos = isOwner() ? undefined : guestPos();
+  if (curKey !== track.k) {
+    curKey = track.k;
+    const args = { videoId: track.id, startSeconds: pos || 0 };
+    if (music.playing) player.loadVideoById(args);
+    else player.cueVideoById(args);
+  } else if (player.getPlayerState() !== YT_STATE.ENDED) {
+    if (music.playing) player.playVideo();
+    else player.pauseVideo();
+    if (pos !== undefined && Math.abs(player.getCurrentTime() - pos) > 3) player.seekTo(pos, true);
+  }
+  applyVolume();
+}
+
+function advance() {
+  music.idx = Math.min(music.idx + 1, music.queue.length);
+  music.playing = music.idx < music.queue.length;
+}
+
+function onPlayerState(event) {
+  if (!isOwner()) return;
+  const track = music.queue[music.idx];
+  if (event.data === YT_STATE.ENDED && track && curKey === track.k) {
+    advance();
+    musicChanged();
+  }
+  if (event.data === YT_STATE.PLAYING && track && !track.title) {
+    track.title = String((player.getVideoData() || {}).title || '').slice(0, 100);
+    if (track.title) musicChanged();
+  }
+}
+
+function onPlayerError() {
+  // Video bị chặn nhúng, bị xoá, v.v.: OWNER bỏ qua, mọi người sẽ nhận trạng thái mới
+  if (!isOwner() || !music.queue[music.idx]) return;
+  $('mmsg').textContent = 'Có bài không phát được, đã bỏ qua';
+  advance();
+  musicChanged();
+}
+
+async function fetchTitle(id) {
+  try {
+    const watch = encodeURIComponent(`https://www.youtube.com/watch?v=${id}`);
+    const res = await fetch(`https://www.youtube.com/oembed?format=json&url=${watch}`);
+    if (!res.ok) return '';
+    return String((await res.json()).title || '').slice(0, 100);
+  } catch (e) {
+    return '';
+  }
+}
+
+function addTrack(id) {
+  if (music.queue.length >= MUSIC_MAX) return false;
+  const finished = music.idx >= music.queue.length;
+  const track = { k: Math.max(0, ...music.queue.map(t => t.k)) + 1, id, title: '' };
+  music.queue.push(track);
+  if (finished) music.playing = true;
+  musicChanged();
+  fetchTitle(id).then(title => {
+    if (title && !track.title) {
+      track.title = title;
+      musicChanged();
+    }
+  });
+  return true;
+}
+
+function removeTrack(i) {
+  music.queue.splice(i, 1);
+  if (i < music.idx) music.idx -= 1;
+  if (music.idx >= music.queue.length) {
+    music.idx = music.queue.length;
+    music.playing = false;
+  }
+}
+
+function musicChanged() {
+  applyMusic();
+  broadcast();
+  renderMusic();
+}
+
+function ownerMusic(change) {
+  if (!ready || !isOwner()) return;
+  change();
+  musicChanged();
+}
+
+function renderMusic() {
+  if (!ready) return;
+  const owner = isOwner();
+  const track = music.queue[music.idx];
+  $('mcontrols').hidden = !owner;
+  $('pbox').classList.toggle('empty', !track);
+  $('now').textContent = track
+    ? `${music.playing ? '▶' : '⏸'} ${track.title || `Video ${track.id}`}`
+    : music.queue.length
+      ? 'Đã phát hết danh sách'
+      : 'Chưa có bài nào. Dán link YouTube bên dưới';
+  $('mplay').textContent = music.playing ? '⏸' : '▶';
+  $('add').querySelector('button').disabled = !people.some(p => p.role === 'OWNER');
+  $('listen').textContent = listening ? '🔇 Tắt tiếng nhạc' : '🎵 Bật tiếng nhạc';
+  const list = $('queue');
+  list.textContent = '';
+  music.queue.forEach((t, i) => {
+    const li = document.createElement('li');
+    if (i === music.idx) li.className = 'cur';
+    const name = document.createElement(owner ? 'button' : 'span');
+    name.className = 'qname';
+    name.textContent = t.title || `Video ${t.id}`;
+    li.append(name);
+    if (owner) {
+      name.onclick = () => ownerMusic(() => {
+        music.idx = i;
+        music.playing = true;
+      });
+      const del = document.createElement('button');
+      del.className = 'qx';
+      del.textContent = '✕';
+      del.setAttribute('aria-label', 'Xoá khỏi danh sách');
+      del.onclick = () => ownerMusic(() => removeTrack(i));
+      li.append(del);
+    }
+    list.append(li);
+  });
+}
+
+$('add').onsubmit = event => {
+  event.preventDefault();
+  const id = parseVideoId($('url').value);
+  if (!id) {
+    $('mmsg').textContent = 'Link YouTube không hợp lệ (chỉ nhận link một video)';
+    return;
+  }
+  if (isOwner()) {
+    $('mmsg').textContent = addTrack(id) ? 'Đã thêm vào danh sách' : 'Danh sách đã đầy';
+  } else {
+    send(people.filter(p => p.role === 'OWNER').map(p => p.id).join('|'), { type: 'ADD', id });
+    $('mmsg').textContent = 'Đã gửi cho chủ phiên';
+  }
+  $('url').value = '';
+};
+
+$('mplay').onclick = () => ownerMusic(() => {
+  if (music.idx >= music.queue.length) {
+    if (!music.queue.length) return;
+    music.idx = 0;
+    music.playing = true;
+  } else {
+    music.playing = !music.playing;
+  }
+});
+$('mnext').onclick = () => ownerMusic(() => {
+  if (music.queue.length) advance();
+});
+$('mprev').onclick = () => ownerMusic(() => {
+  if (music.idx === 0 && playerReady) player.seekTo(0, true);
+  music.idx = Math.max(0, music.idx - 1);
+  music.playing = music.idx < music.queue.length;
+});
+
+// Trình duyệt chỉ cho bật tiếng sau khi người dùng bấm
+$('listen').onclick = () => {
+  listening = !listening;
+  applyVolume();
+  renderMusic();
+};
+
+// ========================
+
 function broadcast() {
   if (!ready || !isOwner()) return;
   const to = people.filter(p => p.id !== me.id).map(p => p.id).join('|');
-  send(to, { type: 'STATE', state: snapshot() });
+  send(to, { type: 'STATE', state: snapshot(), music: musicSnapshot() });
   try {
-    localStorage.setItem(KEY, JSON.stringify({ id: me.id, at: Date.now(), state: snapshot() }));
+    localStorage.setItem(
+      KEY,
+      JSON.stringify({
+        id: me.id,
+        at: Date.now(),
+        state: snapshot(),
+        music: { queue: music.queue, idx: music.idx },
+      })
+    );
   } catch (e) { /* trình duyệt chặn storage */ }
 }
 
@@ -47,6 +347,8 @@ function restore() {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY));
     if (!saved || saved.id !== me.id) return;
+    const restored = cleanMusic(saved.music);
+    if (restored) music = { ...restored, playing: false };
     const s = saved.state;
     if (s.running) s.left -= Date.now() - saved.at;
     if (s.left > 0) load(s);
@@ -133,7 +435,10 @@ window.addEventListener('message', event => {
     renderPeople();
     broadcast();
   }
-  if (cmd === 'DISPLAY_MODE') minimized = data === 'MINIMIZED';
+  if (cmd === 'DISPLAY_MODE') {
+    minimized = data === 'MINIMIZED';
+    applyVolume();
+  }
   if (cmd === 'READY') {
     ready = true;
     if (isOwner()) {
@@ -148,9 +453,21 @@ window.addEventListener('message', event => {
     const sender = people.find(p => p.id === from);
     if (data.type === 'HELLO') broadcast();
     // Chỉ tin trạng thái do OWNER gửi
-    if (data.type === 'STATE' && !isOwner() && sender && sender.role === 'OWNER') load(data.state);
+    if (data.type === 'STATE' && !isOwner() && sender && sender.role === 'OWNER') {
+      load(data.state);
+      const m = cleanMusic(data.music);
+      if (m) {
+        music = m;
+        applyMusic();
+      }
+    }
+    // Ai trong phiên cũng được đề xuất bài, OWNER quyết định thêm
+    if (data.type === 'ADD' && isOwner() && sender && typeof data.id === 'string' && ID_RE.test(data.id)) {
+      addTrack(data.id);
+    }
   }
   render();
+  renderMusic();
 });
 
 function act(change) {
