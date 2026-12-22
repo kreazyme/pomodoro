@@ -8,8 +8,24 @@ let me = {};
 let people = [];
 let ready = false;
 let minimized = false;
-let audio = null;
 let shownIds = '';
+
+// Tiếng chuông báo hết chặng (xem sounds/NOTICE.md). Dùng lại một thẻ Audio
+// duy nhất: sau khi người dùng bấm, trình duyệt mới cho phát tự động.
+const CHIMES = ['polaris', 'pollux', 'capella'];
+const CHIME_KEY = 'pomodoro-chime';
+const chime = new Audio();
+chime.volume = 0.6;
+let chimeOn = false;
+
+function setChime(name) {
+  chime.src = `sounds/${CHIMES.includes(name) ? name : CHIMES[0]}.mp3`;
+}
+
+function playChime() {
+  chime.currentTime = 0;
+  chime.play().catch(() => { /* bị chặn hoặc chưa tải xong */ });
+}
 
 // endAt chỉ có nghĩa trên máy này; khi gửi đi ta gửi số ms còn lại
 let state = {
@@ -367,16 +383,7 @@ function nextPhase() {
 }
 
 function beep() {
-  if (!audio || minimized) return;
-  [0, 0.3, 0.6].forEach(delay => {
-    const osc = audio.createOscillator();
-    const gain = audio.createGain();
-    gain.gain.value = 0.15;
-    osc.frequency.value = 880;
-    osc.connect(gain).connect(audio.destination);
-    osc.start(audio.currentTime + delay);
-    osc.stop(audio.currentTime + delay + 0.18);
-  });
+  if (chimeOn && !minimized) playChime();
 }
 
 function render() {
@@ -498,11 +505,25 @@ $('reset').onclick = () => act(() => {
 });
 
 // Trình duyệt chỉ cho phát tiếng sau khi người dùng bấm
-$('sound').onclick = () => {
-  audio = audio || new AudioContext();
-  audio.resume();
+function enableChime() {
+  chimeOn = true;
   $('sound').textContent = '🔔 Chuông đã bật';
-  beep();
+  playChime();
+}
+
+try {
+  const saved = localStorage.getItem(CHIME_KEY);
+  if (CHIMES.includes(saved)) $('chime').value = saved;
+} catch (e) { /* trình duyệt chặn storage */ }
+setChime($('chime').value);
+
+$('sound').onclick = enableChime;
+$('chime').onchange = () => {
+  setChime($('chime').value);
+  try {
+    localStorage.setItem(CHIME_KEY, $('chime').value);
+  } catch (e) { /* trình duyệt chặn storage */ }
+  enableChime(); // vừa nghe thử vừa bật chuông
 };
 
 setInterval(tick, 250);

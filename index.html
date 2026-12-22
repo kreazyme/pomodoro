@@ -13,6 +13,7 @@ body.long{background:#2b5c8a}
 #time{font-size:clamp(48px,22vw,96px);font-weight:700;font-variant-numeric:tabular-nums;line-height:1}
 .row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;align-items:center}
 button{border:0;border-radius:8px;padding:8px 16px;font:inherit;cursor:pointer;background:#fff;color:#222}
+select{border:0;border-radius:8px;padding:8px;font:inherit;background:#fff;color:#222}
 input{width:56px;border:0;border-radius:6px;padding:4px;font:inherit;text-align:center}
 #people iframe{width:40px;height:40px;border:0;background:transparent}
 #status{font-size:14px;opacity:.85;text-align:center}
@@ -51,7 +52,14 @@ body.mini #music{position:absolute;left:-9999px;top:0}
   <label>Nghỉ ngắn <input id="short" type="number" min="1" max="60" value="5"></label>
   <label>Nghỉ dài <input id="long" type="number" min="1" max="90" value="15"></label>
 </div>
-<div class="row"><button id="sound">🔔 Bật chuông</button></div>
+<div class="row">
+  <button id="sound">🔔 Bật chuông</button>
+  <select id="chime" aria-label="Chọn tiếng chuông">
+    <option value="polaris">Polaris</option>
+    <option value="pollux">Pollux</option>
+    <option value="capella">Capella</option>
+  </select>
+</div>
 <section id="music">
   <h2>🎵 Nhạc chung</h2>
   <div id="pbox" class="empty"><div id="player"></div></div>
