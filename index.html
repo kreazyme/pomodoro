@@ -1,84 +1,139 @@
-<!DOCTYPE html>
-<html lang="vi">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
 <title>Pomodoro chung</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="claude:search" content="Bản xem trước giao diện app Pomodoro dùng chung trong phòng Free4Talk. Có vòng tròn tiến độ bo tròn, ba chặng màu cà chua, lá và việt quất, bảng cài đặt trượt lên và hiệu ứng chuyển chặng. Bấm thử với vai trò chủ phiên hoặc khách, đổi kích thước khung và tua thời gian. Tên khác: giao diện đồng hồ Pomodoro, timer học nhóm.">
 <style>
+/* Bố cục: khung app đặt giữa sân khấu, thanh công cụ nằm cạnh (xếp dọc trên điện thoại). */
+:root{
+  --bg:#f1ebe9;
+  --panel:#ffffff;
+  --fg:#2a1d1a;
+  --muted:#76665f;
+  --line:#e3d9d5;
+  --accent:#c42f1f;
+  --on-accent:#ffffff;
+  --seg:#ece4e1;
+  --shadow:0 30px 60px -24px rgba(60,20,10,.45),0 0 0 1px rgba(0,0,0,.06);
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#17110f;--panel:#241b19;--fg:#f4ebe8;--muted:#b3a29c;--line:#3a2d2a;--accent:#ff7a68;--on-accent:#2a1210;--seg:#33282a;
+    --shadow:0 30px 60px -24px rgba(0,0,0,.8),0 0 0 1px rgba(255,255,255,.08);
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#17110f;--panel:#241b19;--fg:#f4ebe8;--muted:#b3a29c;--line:#3a2d2a;--accent:#ff7a68;--on-accent:#2a1210;--seg:#33282a;
+  --shadow:0 30px 60px -24px rgba(0,0,0,.8),0 0 0 1px rgba(255,255,255,.08);
+  color-scheme:dark;
+}
 *{box-sizing:border-box}
-body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:16px;font-family:system-ui,sans-serif;color:#fff;background:#a83a32;transition:background .3s}
-body.short{background:#22705f}
-body.long{background:#2b5c8a}
-#phase{font-size:18px;font-weight:600}
-#time{font-size:clamp(48px,22vw,96px);font-weight:700;font-variant-numeric:tabular-nums;line-height:1}
-.row{display:flex;gap:8px;flex-wrap:wrap;justify-content:center;align-items:center}
-button{border:0;border-radius:8px;padding:8px 16px;font:inherit;cursor:pointer;background:#fff;color:#222}
-select{border:0;border-radius:8px;padding:8px;font:inherit;background:#fff;color:#222}
-input{width:56px;border:0;border-radius:6px;padding:4px;font:inherit;text-align:center}
-#people iframe{width:40px;height:40px;border:0;background:transparent}
-#status{font-size:14px;opacity:.85;text-align:center}
-[hidden]{display:none!important}
-#music{width:100%;max-width:340px;display:flex;flex-direction:column;align-items:center;gap:8px;background:rgba(0,0,0,.2);border-radius:12px;padding:12px}
-#music h2{margin:0;font-size:16px}
-#pbox{width:100%;max-width:320px;height:200px;background:#000;border-radius:8px;overflow:hidden;pointer-events:none}
-#pbox.empty{height:0}
-#pbox iframe{display:block;width:100%;height:200px;border:0}
-#now{font-size:14px;text-align:center;word-break:break-word}
-#mcontrols{display:flex;gap:8px}
-#add{display:flex;gap:6px;width:100%}
-#add #url{flex:1;min-width:0;width:auto;padding:6px 8px;text-align:left}
-#add button:disabled{opacity:.5;cursor:default}
-#mmsg{font-size:13px;min-height:1em;opacity:.85;text-align:center}
-#queue{list-style:none;margin:0;padding:0;width:100%;max-height:160px;overflow:auto}
-#queue li{display:flex;align-items:center;gap:6px;padding:4px 6px;border-radius:6px;font-size:14px}
-#queue li.cur{background:rgba(255,255,255,.2);font-weight:600}
-#queue .qname{flex:1;min-width:0;background:none;color:inherit;padding:0;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#queue .qx{background:none;color:inherit;padding:0 4px}
-body.mini #settings,body.mini #people,body.mini .row,body.mini #status{display:none}
-body.mini #music{position:absolute;left:-9999px;top:0}
+body{background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:15px;line-height:1.5;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px}
+.wrap{max-width:900px;margin:0 auto;display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:28px 44px;align-items:start}
+h1{margin:0 0 4px;font-size:22px;line-height:1.25;text-wrap:balance}
+.lead{margin:0 0 20px;color:var(--muted)}
+.group{margin:0 0 18px;padding:0;border:0;min-width:0}
+.group legend{padding:0;margin-bottom:8px;font-weight:600}
+.seg{display:flex;gap:4px;padding:4px;border-radius:999px;background:var(--seg)}
+.seg button{flex:1;min-width:0;padding:7px 10px;border:0;border-radius:999px;background:none;color:var(--fg);font:inherit;white-space:nowrap;cursor:pointer;transition:background-color .2s,color .2s}
+.seg button[aria-pressed="true"]{background:var(--accent);color:var(--on-accent)}
+.seg button:focus-visible,.act:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.acts{display:flex;flex-wrap:wrap;gap:8px}
+.act{padding:8px 16px;border:1px solid var(--line);border-radius:999px;background:var(--panel);color:var(--fg);font:inherit;cursor:pointer;transition:transform .25s cubic-bezier(.34,1.56,.64,1)}
+.act:hover{transform:translateY(-1px)}
+.act:active{transform:scale(.95)}
+.tip{margin:0;color:var(--muted);font-size:14px}
+.stage{display:grid;place-items:center;min-width:0}
+.frame{display:block;border:0;border-radius:34px;background:#d93a28;box-shadow:var(--shadow);width:min(var(--w,400px),100%);height:min(var(--h,680px),max(440px,calc(100vh - 88px)));transition:width .5s cubic-bezier(.22,1,.36,1),height .5s cubic-bezier(.22,1,.36,1),border-radius .5s}
+@media (max-width:760px){
+  .wrap{grid-template-columns:minmax(0,1fr)}
+  .stage{order:-1}
+  .frame{height:min(var(--h,680px),82vh)}
+}
+@media (prefers-reduced-motion:reduce){.frame,.act,.seg button{transition:none}}
 </style>
-</head>
-<body>
-<div id="phase">Đang kết nối…</div>
-<div id="time">25:00</div>
-<div id="round"></div>
-<div class="row" id="controls" hidden>
-  <button id="toggle">Bắt đầu</button>
-  <button id="skip">Bỏ qua</button>
-  <button id="reset">Đặt lại</button>
-</div>
-<div class="row" id="settings" hidden>
-  <label>Tập trung <input id="focus" type="number" min="1" max="180" value="25"></label>
-  <label>Nghỉ ngắn <input id="short" type="number" min="1" max="60" value="5"></label>
-  <label>Nghỉ dài <input id="long" type="number" min="1" max="90" value="15"></label>
-</div>
-<div class="row">
-  <button id="sound">🔔 Bật chuông</button>
-  <select id="chime" aria-label="Chọn tiếng chuông">
-    <option value="polaris">Polaris</option>
-    <option value="pollux">Pollux</option>
-    <option value="capella">Capella</option>
-  </select>
-</div>
-<section id="music">
-  <h2>🎵 Nhạc chung</h2>
-  <div id="pbox" class="empty"><div id="player"></div></div>
-  <div id="now"></div>
-  <div id="mcontrols" hidden>
-    <button id="mprev" aria-label="Bài trước">⏮</button>
-    <button id="mplay" aria-label="Phát hoặc tạm dừng">▶</button>
-    <button id="mnext" aria-label="Bài sau">⏭</button>
+
+<div class="wrap">
+  <section>
+    <h1>Pomodoro chung</h1>
+    <p class="lead">Bản xem trước chạy đúng mã của app, đặt trong một phòng Free4Talk giả lập. Bấm vào khung để thử.</p>
+
+    <fieldset class="group">
+      <legend>Bạn xem với vai trò</legend>
+      <div class="seg" id="role">
+        <button type="button" data-v="OWNER" aria-pressed="true">Chủ phiên</button>
+        <button type="button" data-v="GUEST" aria-pressed="false">Khách</button>
+      </div>
+    </fieldset>
+
+    <fieldset class="group">
+      <legend>Kích thước khung</legend>
+      <div class="seg" id="size">
+        <button type="button" data-v="wide" aria-pressed="true">Rộng</button>
+        <button type="button" data-v="narrow" aria-pressed="false">Hẹp</button>
+        <button type="button" data-v="mini" aria-pressed="false">Thu nhỏ</button>
+      </div>
+    </fieldset>
+
+    <fieldset class="group">
+      <legend>Thử nhanh</legend>
+      <div class="acts">
+        <button type="button" class="act" id="settings">Mở cài đặt</button>
+        <button type="button" class="act" id="plus">Tua 1 phút</button>
+        <button type="button" class="act" id="toEnd">Tới cuối chặng</button>
+      </div>
+    </fieldset>
+
+    <p class="tip">Chủ phiên bấm nút tròn lớn để chạy. “Tới cuối chặng” cho xem hiệu ứng đổi chặng và tiếng chuông; hãy bấm vào khung trước một lần để trình duyệt cho phép phát tiếng. Với vai trò khách, đồng hồ do một chủ phiên giả điều khiển và phiên tập trung thứ tư đang chạy.</p>
+  </section>
+
+  <div class="stage">
+    <iframe class="frame" id="frame" src="app-frame.html" title="Xem trước app Pomodoro"></iframe>
   </div>
-  <form id="add">
-    <input id="url" type="text" placeholder="Dán link YouTube" autocomplete="off">
-    <button type="submit">Thêm</button>
-  </form>
-  <div id="mmsg"></div>
-  <ol id="queue"></ol>
-  <button id="listen">🎵 Bật tiếng nhạc</button>
-</section>
-<div id="status"></div>
-<div class="row" id="people"></div>
-<script src="app.js"></script>
-</body>
-</html>
+</div>
+
+<script>
+(() => {
+  const frame = document.getElementById('frame');
+  const sizes = {
+    wide: { w: '400px', h: '680px', r: '34px' },
+    narrow: { w: '300px', h: '500px', r: '30px' },
+    mini: { w: '220px', h: '220px', r: '28px' },
+  };
+  let size = 'wide';
+  const tell = msg => { try { frame.contentWindow.postMessage(msg, '*'); } catch (e) { /* khung chưa sẵn sàng */ } };
+
+  function group(id, onPick) {
+    const box = document.getElementById(id);
+    box.addEventListener('click', event => {
+      const btn = event.target.closest('button');
+      if (!btn) return;
+      box.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b === btn)));
+      onPick(btn.dataset.v);
+    });
+  }
+
+  function applySize() {
+    const s = sizes[size];
+    frame.style.setProperty('--w', s.w);
+    frame.style.setProperty('--h', s.h);
+    frame.style.borderRadius = s.r;
+    tell({ pv: 'mini', value: size === 'mini' });
+  }
+
+  group('role', value => tell({ pv: 'role', value }));
+  group('size', value => { size = value; applySize(); });
+  document.getElementById('settings').onclick = () => tell({ pv: 'settings' });
+  document.getElementById('plus').onclick = () => tell({ pv: 'forward', value: 60000 });
+  document.getElementById('toEnd').onclick = () => tell({ pv: 'toEnd' });
+
+  // Sau khi khung nạp lại (đổi vai trò), áp lại chế độ thu nhỏ đang chọn
+  window.addEventListener('message', event => {
+    if (event.source === frame.contentWindow && event.data && event.data.pv === 'ready') tell({ pv: 'mini', value: size === 'mini' });
+  });
+  applySize();
+})();
+</script>
+
+</body></html>
