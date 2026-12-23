@@ -1,4 +1,6 @@
 const PARENT = 'https://www.free4talk.com';
+const parent = window.pomodoroPreviewTransport || window.parent;
+const storagePrefix = window.pomodoroPreviewTransport ? 'preview-' : '';
 const KEY = 'pomodoro-state';
 const NAMES = { focus: 'Tập trung', short: 'Nghỉ ngắn', long: 'Nghỉ dài' };
 const PHASES = ['focus', 'short', 'long'];
@@ -6,21 +8,21 @@ const LIMITS = { focus: [1, 180], short: [1, 60], long: [1, 90] };
 const CHIMES = ['polaris', 'pollux', 'capella'];
 const MAX_AVATARS = 6;
 const $ = id => document.getElementById(id);
-const post = msg => window.parent.postMessage(msg, PARENT);
+const post = msg => parent.postMessage(msg, PARENT);
 const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const SPRING = 'cubic-bezier(.34,1.56,.64,1)';
 
 const store = {
   get(key) {
     try {
-      return localStorage.getItem(key);
+      return localStorage.getItem(storagePrefix + key);
     } catch (e) {
       return null;
     }
   },
   set(key, value) {
     try {
-      localStorage.setItem(key, value);
+      localStorage.setItem(storagePrefix + key, value);
     } catch (e) { /* trình duyệt chặn storage */ }
   },
 };
@@ -48,6 +50,20 @@ const remaining = () => (state.running ? state.endAt - Date.now() : state.left);
 const snapshot = () => ({ ...state, left: Math.max(0, remaining()), endAt: 0 });
 const phaseKey = () => `${state.phase}:${state.done}`;
 
+function validParticipant(p) {
+  return p && typeof p.id === 'string' && p.id.length > 0
+    && ['OWNER', 'GUEST'].includes(p.role);
+}
+
+function validState(s) {
+  return s && PHASES.includes(s.phase)
+    && Number.isSafeInteger(s.done) && s.done >= 0
+    && typeof s.running === 'boolean'
+    && Number.isFinite(s.left) && s.left >= 0 && s.left <= LIMITS[s.phase][1] * 60000
+    && s.mins && PHASES.every(p => Number.isInteger(s.mins[p])
+      && s.mins[p] >= LIMITS[p][0] && s.mins[p] <= LIMITS[p][1]);
+}
+
 function load(s) {
   state = { ...s, endAt: s.running ? Date.now() + s.left : 0 };
 }
@@ -68,6 +84,7 @@ let warned = false;
 chime.src = `sounds/${chimeName}.mp3`;
 
 function playChime() {
+  if (minimized) return Promise.resolve();
   chime.currentTime = 0;
   return chime.play();
 }
@@ -405,7 +422,7 @@ function broadcast() {
 function restore() {
   try {
     const saved = JSON.parse(store.get(KEY));
-    if (!saved || saved.id !== me.id) return;
+    if (!saved || saved.id !== me.id || !Number.isFinite(saved.at) || !validState(saved.state)) return;
     const s = saved.state;
     if (s.running) s.left -= Date.now() - saved.at;
     if (s.left > 0) load(s);
@@ -440,19 +457,28 @@ function markSynced() {
 }
 
 window.addEventListener('message', event => {
-  if (event.source !== window.parent || event.origin !== PARENT) return;
+  if (event.source !== parent || event.origin !== PARENT) return;
   const msg = event.data;
   if (!msg || typeof msg !== 'object') return;
   const { cmd, data, from } = msg;
-  if (cmd === 'ME') me = data;
-  if (cmd === 'PARTICIPANT_LIST') {
-    people = data;
+  if (cmd === 'ME' && validParticipant(data)) me = data;
+  if (cmd === 'PARTICIPANT_LIST' && Array.isArray(data)) {
+    people = data.filter(validParticipant);
     renderPeople();
     broadcast();
   }
-  if (cmd === 'DISPLAY_MODE') minimized = data === 'MINIMIZED';
-  if (cmd === 'READY') {
+  if (cmd === 'DISPLAY_MODE' && ['NORMAL', 'MINIMIZED'].includes(data)) {
+    minimized = data === 'MINIMIZED';
+    chime.muted = minimized;
+    if (minimized) {
+      chime.pause();
+      chime.currentTime = 0;
+    }
+  }
+  if (cmd === 'READY' && !ready) {
+    if (!me.id || !['OWNER', 'GUEST'].includes(me.role)) return;
     ready = true;
+    clearTimeout(connectionTimeout);
     if (isOwner()) {
       restore();
       markSynced();
@@ -461,11 +487,11 @@ window.addEventListener('message', event => {
       send(people.filter(p => p.role === 'OWNER').map(p => p.id).join('|'), { type: 'HELLO' });
     }
   }
-  if (cmd === 'MESSAGE' && data) {
+  if (cmd === 'MESSAGE' && ready && data && typeof data === 'object') {
     const sender = people.find(p => p.id === from);
-    if (data.type === 'HELLO') broadcast();
+    if (data.type === 'HELLO' && sender) broadcast();
     // Chỉ tin trạng thái do OWNER gửi
-    if (data.type === 'STATE' && !isOwner() && sender && sender.role === 'OWNER') {
+    if (data.type === 'STATE' && !isOwner() && sender && sender.role === 'OWNER' && validState(data.state)) {
       load(data.state);
       if (!synced) markSynced();
     }
@@ -516,4 +542,8 @@ $('tabs').querySelectorAll('button').forEach(btn => {
 setInterval(tick, 250);
 setInterval(broadcast, 5000);
 render();
+// Do not retry READY: the protocol requires a single initialization message.
+const connectionTimeout = setTimeout(() => {
+  if (!ready) $('who').textContent = 'Không kết nối được với Free4Talk';
+}, 10000);
 post({ cmd: 'READY' });

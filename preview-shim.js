@@ -4,7 +4,7 @@
   const realParent = window.parent;
   let role = 'OWNER';
   try { role = sessionStorage.getItem('pv-role') || 'OWNER'; } catch (e) { /* bỏ qua */ }
-  try { localStorage.removeItem('pomodoro-state'); } catch (e) { /* bỏ qua */ }
+  // Preview uses its own storage namespace; never clear production state.
 
   // Tua đồng hồ: cộng lệch vào Date.now
   let offset = 0;
@@ -12,7 +12,8 @@
   Date.now = () => realNow() + offset;
 
   const fake = new MessageChannel().port1;
-  Object.defineProperty(window, 'parent', { value: fake, configurable: true });
+  // Explicit mock transport; never replace the browser's real parent window.
+  window.pomodoroPreviewTransport = fake;
 
   const dispatch = data => window.dispatchEvent(new MessageEvent('message', { data, origin: PARENT, source: fake }));
   const others = [{ id: 'u2', role: 'GUEST' }, { id: 'u3', role: 'GUEST' }, { id: 'u4', role: 'GUEST' }];
@@ -36,9 +37,11 @@
   let hostTimer = 0;
 
   let mini = false;
+  let initialized = false;
   fake.postMessage = msg => {
     if (!msg) return;
-    if (msg.cmd === 'READY') {
+    if (msg.cmd === 'READY' && !initialized) {
+      initialized = true;
       setTimeout(() => {
         dispatch({ cmd: 'ME', data: meP });
         dispatch({ cmd: 'PARTICIPANT_LIST', data: list() });
@@ -49,14 +52,14 @@
           setTimeout(sendState, 150);
           hostTimer = setInterval(sendState, 2000);
         }
-        realParent.postMessage({ pv: 'ready', role }, '*');
+        realParent.postMessage({ pv: 'ready', role }, location.origin);
       }, 30);
     }
     if (msg.cmd === 'MESSAGE' && msg.data && msg.data.type === 'HELLO' && role !== 'OWNER') sendState();
   };
 
   window.addEventListener('message', event => {
-    if (event.source !== realParent || !event.data || !event.data.pv) return;
+    if (event.source !== realParent || event.origin !== location.origin || !event.data || !event.data.pv) return;
     const { pv, value } = event.data;
     if (pv === 'role') {
       try { sessionStorage.setItem('pv-role', value); } catch (e) { /* bỏ qua */ }
