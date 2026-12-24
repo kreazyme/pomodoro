@@ -3,10 +3,11 @@ const parent = window.pomodoroPreviewTransport || window.parent;
 const storagePrefix = window.pomodoroPreviewTransport ? 'preview-' : '';
 const KEY = 'pomodoro-state';
 const LANG_KEY = 'pomodoro-lang';
+const HEARTBEAT_MS = 3000;
 const I18N = {
   en: {
     title: 'Shared Pomodoro', connecting: 'Connecting…', connect_fail: "Can't connect to Free4Talk",
-    you_owner: "You're the owner", syncing: 'Syncing with owner…', synced: 'Synced with owner', owner_left: 'Owner left, timer keeps running',
+    you_owner: "You're the owner", syncing: 'Syncing with owner…', owner_left: 'Owner left, timer keeps running',
     focus: 'Focus', short: 'Short break', long: 'Long break', paused: ' · paused', phases: 'Phases',
     reset: 'Reset', start: 'Start', pause: 'Pause', skip: 'Next phase', guest_note: 'The owner controls the timer',
     members: 'Members', members_count: '{n} members', alone: 'Just you', owner: 'Owner', guest: 'Guest', you: '(You)',
@@ -18,7 +19,7 @@ const I18N = {
   },
   vi: {
     title: 'Pomodoro chung', connecting: 'Đang kết nối…', connect_fail: 'Không kết nối được với Free4Talk',
-    you_owner: 'Bạn là chủ phiên', syncing: 'Đang đồng bộ…', synced: 'Đã đồng bộ với chủ phiên', owner_left: 'Chủ phiên đã rời, đồng hồ vẫn chạy',
+    you_owner: 'Bạn là chủ phiên', syncing: 'Đang đồng bộ…', owner_left: 'Chủ phiên đã rời, đồng hồ vẫn chạy',
     focus: 'Tập trung', short: 'Nghỉ ngắn', long: 'Nghỉ dài', paused: ' · đang dừng', phases: 'Chặng',
     reset: 'Đặt lại', start: 'Bắt đầu', pause: 'Tạm dừng', skip: 'Sang chặng sau', guest_note: 'Chủ phiên đang điều khiển đồng hồ',
     members: 'Thành viên', members_count: '{n} thành viên', alone: 'Chỉ có bạn', owner: 'Chủ phiên', guest: 'Khách', you: '(Bạn)',
@@ -59,6 +60,8 @@ const t = (key, vars = {}) => Object.entries(vars).reduce((text, [k, v]) => text
 
 let connectFailed = false;
 let lastHello = 0;
+let lastBeat = 0;
+let lastRing = 0;
 let me = {};
 let people = [];
 let ready = false;
@@ -122,7 +125,9 @@ function playChime() {
 }
 
 function ringChime() {
-  if (!chimeOn || minimized) return;
+  // Khách có thể vừa tự hết giờ vừa nhận STATE của chủ: chỉ kêu một lần
+  if (!chimeOn || minimized || Date.now() - lastRing < 3000) return;
+  lastRing = Date.now();
   playChime().catch(() => {
     if (warned) return;
     warned = true;
@@ -284,7 +289,9 @@ function renderWho() {
     else if (!people.some(p => p.role === 'OWNER')) key = 'owner_left';
     else key = synced ? 'synced' : 'syncing';
   }
-  $('who').textContent = t(key);
+  // Đã đồng bộ là trạng thái bình thường nên không cần hiện nhãn
+  $('whopill').hidden = key === 'synced';
+  if (key !== 'synced') $('who').textContent = t(key);
 }
 
 function render() {
@@ -549,6 +556,7 @@ document.querySelectorAll('[data-chime]').forEach(chip => {
 
 function broadcast() {
   if (!ready || !isOwner()) return;
+  lastBeat = Date.now();
   const to = people.filter(p => p.id !== me.id).map(p => p.id).join('|');
   send(to, { type: 'STATE', state: snapshot() });
   store.set(KEY, JSON.stringify({ id: me.id, at: Date.now(), state: snapshot() }));
@@ -590,6 +598,8 @@ function tick() {
     ringChime();
     broadcast();
   }
+  // Chủ phiên gửi lại định kỳ để ép mọi máy theo, kể cả khi lỡ tin hoặc lệch giờ
+  if (ready && isOwner() && Date.now() - lastBeat >= HEARTBEAT_MS) broadcast();
   render();
 }
 
@@ -636,7 +646,11 @@ window.addEventListener('message', event => {
     if (data.type === 'HELLO' && sender) broadcast();
     // Chỉ tin trạng thái do OWNER gửi
     if (data.type === 'STATE' && !isOwner() && sender && sender.role === 'OWNER' && validState(data.state)) {
+      // STATE của chủ có thể đến trước khi đồng hồ máy này về 0, vẫn phải kêu chuông
+      const ended = synced && state.running && remaining() < 2000
+        && `${data.state.phase}:${data.state.done}` !== phaseKey();
       load(data.state);
+      if (ended) ringChime();
       if (!synced) markSynced();
     }
   }

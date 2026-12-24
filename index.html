@@ -173,7 +173,7 @@ body.mini .ring-wrap{--s:min(80vw,72vh)}
 .members-btn:hover{background:rgba(0,0,0,.3);transform:scale(1.04)}
 .members-btn:active{transform:scale(.95)}
 .av iframe{pointer-events:none}
-.top-actions{display:flex;flex:none;gap:8px}
+.top-actions{display:flex;flex:none;gap:8px;margin-left:auto}
 .flag{display:flex;align-items:center;gap:7px;width:auto;padding:0 7px 0 13px;border-radius:999px;font-size:15px;line-height:1}
 .flag svg{flex:none;width:28px;height:28px;border-radius:50%;fill:initial;stroke:none;box-shadow:0 0 0 2px rgba(255,255,255,.85)}
 .flag:hover{transform:scale(1.08)}
@@ -217,7 +217,7 @@ html[lang="en"] .flag-vi,html[lang="vi"] .flag-en{display:none}
 
 <main class="app">
   <header class="top">
-    <div class="who"><i></i><span id="who">Connecting…</span></div>
+    <div class="who" id="whopill"><i></i><span id="who">Connecting…</span></div>
     <div class="top-actions">
     <button class="round flag" id="lang" aria-label="Chuyển sang tiếng Việt">
       <span class="flag-en" aria-hidden="true">Eng</span><span class="flag-vi" aria-hidden="true">Vie</span>

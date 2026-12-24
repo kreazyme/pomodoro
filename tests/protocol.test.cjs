@@ -132,5 +132,29 @@ test('guest keeps asking for state until synced', () => {
   h.receive('MESSAGE',{type:'STATE',state:{phase:'focus',done:0,running:false,left:1500000,mins:{focus:25,short:5,long:15}}},'peer');
   h.evaluate('lastHello=0; tick()');
   assert.equal(hellos(),2);
-  assert.equal(h.get('who').textContent,'Synced with owner');
+  assert.equal(h.get('whopill').hidden,true);
+});
+
+test('owner keeps resending state and guests are forced back to it', () => {
+  const o=harness(); o.init('OWNER');
+  const states=()=>o.messages.filter(m=>m.msg.data?.type==='STATE').length;
+  const before=states();
+  o.evaluate('lastBeat=0; tick()');
+  assert.equal(states(),before+1);
+  const g=harness(); g.init('GUEST');
+  const state={phase:'focus',done:0,running:true,left:900000,mins:{focus:25,short:5,long:15}};
+  g.receive('MESSAGE',{type:'STATE',state},'peer');
+  g.evaluate("state.phase='long'; state.running=false");
+  g.receive('MESSAGE',{type:'STATE',state},'peer');
+  assert.equal(g.evaluate('state.phase'),'focus');
+  assert.equal(g.evaluate('state.running'),true);
+});
+
+test('guest still hears the chime when the owner changes phase first', () => {
+  const h=harness(); h.init('GUEST');
+  const mins={focus:25,short:5,long:15};
+  h.receive('MESSAGE',{type:'STATE',state:{phase:'focus',done:0,running:true,left:500,mins}},'peer');
+  assert.equal(h.audio().paused,true);
+  h.receive('MESSAGE',{type:'STATE',state:{phase:'short',done:1,running:true,left:300000,mins}},'peer');
+  assert.equal(h.audio().paused,false);
 });
