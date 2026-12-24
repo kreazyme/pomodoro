@@ -112,7 +112,7 @@ test('connection timeout reports failure without resending READY', () => {
 test('language defaults to English and switches to Vietnamese', () => {
   const h=harness(); h.init('OWNER');
   assert.equal(h.get('who').textContent,"You're the owner");
-  h.evaluate("lang='vi'; applyLang()");
+  h.get('lang').onclick();
   assert.equal(h.get('who').textContent,'Bạn là chủ phiên');
 });
 

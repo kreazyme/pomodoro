@@ -10,10 +10,10 @@ const I18N = {
     focus: 'Focus', short: 'Short break', long: 'Long break', paused: ' · paused', phases: 'Phases',
     reset: 'Reset', start: 'Start', pause: 'Pause', skip: 'Next phase', guest_note: 'The owner controls the timer',
     members: 'Members', members_count: '{n} members', alone: 'Just you', owner: 'Owner', guest: 'Guest', you: '(You)',
-    avatar: 'Avatar', name: 'Name', settings: 'Settings', close: 'Close', language: 'Language',
+    avatar: 'Avatar', name: 'Name', settings: 'Settings', close: 'Close',
     durations: 'Durations', minutes: '{n} min', owner_note: 'Only the owner can change durations.',
     dec: 'Decrease {phase}', inc: 'Increase {phase}',
-    sound: 'Sound', chime: 'Chime when a phase ends', chime_sound: 'Chime sound', local_note: 'Language and sound only apply on your device.',
+    sound: 'Sound', chime: 'Chime when a phase ends', chime_sound: 'Chime sound', local_note: 'Sound settings only apply on your device.',
     blocked: 'Your browser is blocking the chime. Open Settings and tap a chime to allow it.',
   },
   vi: {
@@ -22,10 +22,10 @@ const I18N = {
     focus: 'Tập trung', short: 'Nghỉ ngắn', long: 'Nghỉ dài', paused: ' · đang dừng', phases: 'Chặng',
     reset: 'Đặt lại', start: 'Bắt đầu', pause: 'Tạm dừng', skip: 'Sang chặng sau', guest_note: 'Chủ phiên đang điều khiển đồng hồ',
     members: 'Thành viên', members_count: '{n} thành viên', alone: 'Chỉ có bạn', owner: 'Chủ phiên', guest: 'Khách', you: '(Bạn)',
-    avatar: 'Ảnh đại diện', name: 'Tên', settings: 'Cài đặt', close: 'Đóng', language: 'Ngôn ngữ',
+    avatar: 'Ảnh đại diện', name: 'Tên', settings: 'Cài đặt', close: 'Đóng',
     durations: 'Thời lượng', minutes: '{n} phút', owner_note: 'Chỉ chủ phiên chỉnh được thời lượng.',
     dec: 'Giảm thời lượng {phase}', inc: 'Tăng thời lượng {phase}',
-    sound: 'Âm thanh', chime: 'Chuông hết chặng', chime_sound: 'Tiếng chuông', local_note: 'Ngôn ngữ và âm thanh chỉ áp dụng trên máy của bạn.',
+    sound: 'Âm thanh', chime: 'Chuông hết chặng', chime_sound: 'Tiếng chuông', local_note: 'Cài đặt âm thanh chỉ áp dụng trên máy của bạn.',
     blocked: 'Trình duyệt đang chặn chuông. Mở Cài đặt và chạm vào một tiếng chuông để cho phép.',
   },
 };
@@ -426,23 +426,21 @@ function applyLang() {
     $(`minus-${p}`).setAttribute('aria-label', t('dec', { phase: t(p) }));
     $(`plus-${p}`).setAttribute('aria-label', t('inc', { phase: t(p) }));
   });
-  document.querySelectorAll('[data-lang]').forEach(chip => {
-    const on = chip.dataset.lang === lang;
-    chip.classList.toggle('on', on);
-    chip.setAttribute('aria-checked', String(on));
-  });
+  // Nút cờ ghi rõ bằng ngôn ngữ đích
+  $('lang').setAttribute('aria-label', lang === 'en' ? 'Chuyển sang tiếng Việt' : 'Switch to English');
   renderCount();
   render();
   if ($('sheet').classList.contains('open')) renderSettings();
 }
 
-document.querySelectorAll('[data-lang]').forEach(chip => {
-  chip.onclick = () => {
-    lang = chip.dataset.lang;
-    store.set(LANG_KEY, lang);
-    applyLang();
-  };
-});
+$('lang').onclick = () => {
+  lang = lang === 'en' ? 'vi' : 'en';
+  store.set(LANG_KEY, lang);
+  applyLang();
+  if (!reduced) {
+    $('lang').animate([{ transform: 'rotateY(90deg)' }, { transform: 'rotateY(0deg)' }], { duration: 320, easing: SPRING });
+  }
+};
 
 // ========================
 // Cài đặt
