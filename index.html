@@ -174,8 +174,8 @@ body.mini .ring-wrap{--s:min(80vw,72vh)}
 .members-btn:active{transform:scale(.95)}
 .av iframe{pointer-events:none}
 .top-actions{display:flex;flex:none;gap:8px}
-.flag{overflow:hidden}
-.flag svg{width:28px;height:28px;border-radius:50%;fill:initial;stroke:none;box-shadow:0 0 0 2px rgba(255,255,255,.85)}
+.flag{display:flex;align-items:center;gap:7px;width:auto;padding:0 7px 0 13px;border-radius:999px;font-size:15px;line-height:1}
+.flag svg{flex:none;width:28px;height:28px;border-radius:50%;fill:initial;stroke:none;box-shadow:0 0 0 2px rgba(255,255,255,.85)}
 .flag:hover{transform:scale(1.08)}
 .flag:active{transform:scale(.88)}
 html[lang="en"] .flag-vi,html[lang="vi"] .flag-en{display:none}
@@ -220,6 +220,7 @@ html[lang="en"] .flag-vi,html[lang="vi"] .flag-en{display:none}
     <div class="who"><i></i><span id="who">Connecting…</span></div>
     <div class="top-actions">
     <button class="round flag" id="lang" aria-label="Chuyển sang tiếng Việt">
+      <span class="flag-en" aria-hidden="true">Eng</span><span class="flag-vi" aria-hidden="true">Vie</span>
       <svg class="flag-en" viewBox="0 0 30 30" aria-hidden="true"><path fill="#012169" d="M0 0h30v30H0z"/><path stroke="#fff" stroke-width="6" d="M0 0l30 30M30 0L0 30"/><path stroke="#c8102e" stroke-width="2.4" d="M0 0l30 30M30 0L0 30"/><path stroke="#fff" stroke-width="10" d="M15 0v30M0 15h30"/><path stroke="#c8102e" stroke-width="6" d="M15 0v30M0 15h30"/></svg>
       <svg class="flag-vi" viewBox="0 0 30 30" aria-hidden="true"><path fill="#da251d" d="M0 0h30v30H0z"/><path fill="#ff0" d="M15 6l2.02 6.22h6.54l-5.29 3.85 2.02 6.22L15 18.44l-5.29 3.85 2.02-6.22-5.29-3.85h6.54z"/></svg>
     </button>
