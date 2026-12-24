@@ -1,3 +1,4 @@
+
 const PARENT = 'https://www.free4talk.com';
 const parent = window.pomodoroPreviewTransport || window.parent;
 const storagePrefix = window.pomodoroPreviewTransport ? 'preview-' : '';
@@ -68,7 +69,7 @@ let ready = false;
 let minimized = false;
 let synced = false; // đã có trạng thái thật (OWNER: sau READY, khách: sau STATE đầu tiên)
 let seenKey = '';
-let shownIds = '';
+let shownIds = null;
 
 // endAt chỉ có nghĩa trên máy này; khi gửi đi ta gửi số ms còn lại
 let state = {
@@ -335,39 +336,48 @@ function avatar(id, size) {
   return wrap;
 }
 
+// Danh sách hiển thị luôn có bản thân, kể cả khi F4T gửi danh sách rỗng.
+// Giữ nguyên people để không ảnh hưởng đến đồng bộ và gửi tin nhắn.
+function getDisplayPeople() {
+  const members = new Map(people.map(p => [p.id, p]));
+  if (validParticipant(me)) members.set(me.id, me);
+  return [...members.values()];
+}
+
 // Chủ phiên đứng đầu, rồi tới bạn, rồi những người khác
 function sortedPeople() {
   const rank = p => (p.role === 'OWNER' ? 0 : p.id === me.id ? 1 : 2);
-  return [...people].sort((a, b) => rank(a) - rank(b));
+  return getDisplayPeople().sort((a, b) => rank(a) - rank(b));
 }
 
-const peopleKey = () => sortedPeople().map(p => `${p.id}:${p.role}`).join('|');
+const peopleKey = members => JSON.stringify([me.id, members.map(p => [p.id, p.role])]);
 
 function renderCount() {
-  if (!people.length) return;
-  $('count').textContent = people.length > 1 ? t('members_count', { n: people.length }) : t('alone');
+  const count = getDisplayPeople().length;
+  $('count').textContent = !count ? '' : count > 1 ? t('members_count', { n: count }) : t('alone');
 }
 
 // Chỉ dựng lại iframe khi thành viên hoặc vai trò thay đổi, tránh nhấp nháy
 function renderPeople() {
-  const key = peopleKey();
+  const members = sortedPeople();
+  const key = peopleKey(members);
   if (key === shownIds) return;
   shownIds = key;
   const box = $('people');
   box.textContent = '';
-  sortedPeople().slice(0, MAX_AVATARS).forEach(({ id }, n) => {
+  members.slice(0, MAX_AVATARS).forEach(({ id }, n) => {
     const wrap = avatar(id, '34px');
     wrap.style.setProperty('--n', n);
     box.append(wrap);
   });
-  if (people.length > MAX_AVATARS) {
+  if (members.length > MAX_AVATARS) {
     const more = document.createElement('span');
     more.className = 'av more';
     more.style.setProperty('--n', MAX_AVATARS);
-    more.textContent = `+${people.length - MAX_AVATARS}`;
+    more.textContent = `+${members.length - MAX_AVATARS}`;
     box.append(more);
   }
-  $('members-btn').hidden = !people.length;
+  $('members-btn').hidden = !members.length;
   renderCount();
   if ($('members').classList.contains('open')) renderMembers();
 }
@@ -614,7 +624,10 @@ window.addEventListener('message', event => {
   const msg = event.data;
   if (!msg || typeof msg !== 'object') return;
   const { cmd, data, from } = msg;
-  if (cmd === 'ME' && validParticipant(data)) me = data;
+  if (cmd === 'ME' && validParticipant(data)) {
+    me = data;
+    renderPeople();
+  }
   if (cmd === 'PARTICIPANT_LIST' && Array.isArray(data)) {
     people = data.filter(validParticipant);
     renderPeople();
@@ -633,6 +646,7 @@ window.addEventListener('message', event => {
     if (!me.id || !['OWNER', 'GUEST'].includes(me.role)) return;
     ready = true;
     clearTimeout(connectionTimeout);
+    renderPeople();
     if (isOwner()) {
       restore();
       markSynced();
