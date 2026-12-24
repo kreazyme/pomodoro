@@ -2,7 +2,33 @@ const PARENT = 'https://www.free4talk.com';
 const parent = window.pomodoroPreviewTransport || window.parent;
 const storagePrefix = window.pomodoroPreviewTransport ? 'preview-' : '';
 const KEY = 'pomodoro-state';
-const NAMES = { focus: 'Tập trung', short: 'Nghỉ ngắn', long: 'Nghỉ dài' };
+const LANG_KEY = 'pomodoro-lang';
+const I18N = {
+  en: {
+    title: 'Shared Pomodoro', connecting: 'Connecting…', connect_fail: "Can't connect to Free4Talk",
+    you_owner: "You're the owner", syncing: 'Syncing with owner…', synced: 'Synced with owner', owner_left: 'Owner left, timer keeps running',
+    focus: 'Focus', short: 'Short break', long: 'Long break', paused: ' · paused', phases: 'Phases',
+    reset: 'Reset', start: 'Start', pause: 'Pause', skip: 'Next phase', guest_note: 'The owner controls the timer',
+    members: 'Members', members_count: '{n} members', alone: 'Just you', owner: 'Owner', guest: 'Guest', you: '(You)',
+    avatar: 'Avatar', name: 'Name', settings: 'Settings', close: 'Close', language: 'Language',
+    durations: 'Durations', minutes: '{n} min', owner_note: 'Only the owner can change durations.',
+    dec: 'Decrease {phase}', inc: 'Increase {phase}',
+    sound: 'Sound', chime: 'Chime when a phase ends', chime_sound: 'Chime sound', local_note: 'Language and sound only apply on your device.',
+    blocked: 'Your browser is blocking the chime. Open Settings and tap a chime to allow it.',
+  },
+  vi: {
+    title: 'Pomodoro chung', connecting: 'Đang kết nối…', connect_fail: 'Không kết nối được với Free4Talk',
+    you_owner: 'Bạn là chủ phiên', syncing: 'Đang đồng bộ…', synced: 'Đã đồng bộ với chủ phiên', owner_left: 'Chủ phiên đã rời, đồng hồ vẫn chạy',
+    focus: 'Tập trung', short: 'Nghỉ ngắn', long: 'Nghỉ dài', paused: ' · đang dừng', phases: 'Chặng',
+    reset: 'Đặt lại', start: 'Bắt đầu', pause: 'Tạm dừng', skip: 'Sang chặng sau', guest_note: 'Chủ phiên đang điều khiển đồng hồ',
+    members: 'Thành viên', members_count: '{n} thành viên', alone: 'Chỉ có bạn', owner: 'Chủ phiên', guest: 'Khách', you: '(Bạn)',
+    avatar: 'Ảnh đại diện', name: 'Tên', settings: 'Cài đặt', close: 'Đóng', language: 'Ngôn ngữ',
+    durations: 'Thời lượng', minutes: '{n} phút', owner_note: 'Chỉ chủ phiên chỉnh được thời lượng.',
+    dec: 'Giảm thời lượng {phase}', inc: 'Tăng thời lượng {phase}',
+    sound: 'Âm thanh', chime: 'Chuông hết chặng', chime_sound: 'Tiếng chuông', local_note: 'Ngôn ngữ và âm thanh chỉ áp dụng trên máy của bạn.',
+    blocked: 'Trình duyệt đang chặn chuông. Mở Cài đặt và chạm vào một tiếng chuông để cho phép.',
+  },
+};
 const PHASES = ['focus', 'short', 'long'];
 const LIMITS = { focus: [1, 180], short: [1, 60], long: [1, 90] };
 const CHIMES = ['polaris', 'pollux', 'capella'];
@@ -27,6 +53,12 @@ const store = {
   },
 };
 
+// Mặc định tiếng Anh; chỉ đổi khi người dùng tự chọn
+let lang = store.get(LANG_KEY) === 'vi' ? 'vi' : 'en';
+const t = (key, vars = {}) => Object.entries(vars).reduce((text, [k, v]) => text.replace(`{${k}}`, v), I18N[lang][key]);
+
+let connectFailed = false;
+let lastHello = 0;
 let me = {};
 let people = [];
 let ready = false;
@@ -94,7 +126,7 @@ function ringChime() {
   playChime().catch(() => {
     if (warned) return;
     warned = true;
-    toast('Trình duyệt đang chặn chuông. Mở Cài đặt và chạm vào một tiếng chuông để cho phép.');
+    toast(t('blocked'));
   });
 }
 
@@ -246,18 +278,22 @@ function renderTabs() {
 }
 
 function renderWho() {
-  let text = 'Đang kết nối…';
+  let key = connectFailed ? 'connect_fail' : 'connecting';
   if (ready) {
-    if (isOwner()) text = 'Bạn là chủ phiên';
-    else text = people.some(p => p.role === 'OWNER') ? 'Đồng bộ với chủ phiên' : 'Chủ phiên đã rời, đồng hồ vẫn chạy';
+    if (isOwner()) key = 'you_owner';
+    else if (!people.some(p => p.role === 'OWNER')) key = 'owner_left';
+    else key = synced ? 'synced' : 'syncing';
   }
-  $('who').textContent = text;
+  $('who').textContent = t(key);
 }
 
 function render() {
   const sec = Math.ceil(Math.max(0, remaining()) / 1000);
   setTime(`${String(Math.floor(sec / 60)).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}`);
   setRing();
+  renderWho();
+  $('phase').textContent = t(state.phase) + (state.running ? '' : t('paused'));
+  $('toggle').setAttribute('aria-label', t(state.running ? 'pause' : 'start'));
   if (!ready) return;
   const body = document.body;
   if (synced) {
@@ -269,33 +305,52 @@ function render() {
   }
   body.classList.toggle('running', state.running);
   body.classList.toggle('mini', minimized);
-  $('phase').textContent = NAMES[state.phase] + (state.running ? '' : ' · đang dừng');
-  const toggle = $('toggle');
-  toggle.setAttribute('aria-label', state.running ? 'Tạm dừng' : 'Bắt đầu');
   $('controls').hidden = !isOwner();
   $('guestnote').hidden = isOwner();
   renderDots();
   renderTabs();
-  renderWho();
   if ($('sheet').classList.contains('open')) renderSettings();
 }
 
-// Chỉ dựng lại iframe khi danh sách ID thay đổi, tránh nhấp nháy
+// Thành viên: avatar và tên nằm trong iframe của Free4Talk, app không đọc được nội dung
+function profileFrame(type, id, params) {
+  const frame = document.createElement('iframe');
+  frame.title = t(type);
+  frame.src = `${PARENT}/external-app-client.html?${new URLSearchParams({ type, id, ...params })}`;
+  frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');
+  return frame;
+}
+
+function avatar(id, size) {
+  const wrap = document.createElement('span');
+  wrap.className = 'av';
+  wrap.append(profileFrame('avatar', id, { width: size, height: size }));
+  return wrap;
+}
+
+// Chủ phiên đứng đầu, rồi tới bạn, rồi những người khác
+function sortedPeople() {
+  const rank = p => (p.role === 'OWNER' ? 0 : p.id === me.id ? 1 : 2);
+  return [...people].sort((a, b) => rank(a) - rank(b));
+}
+
+const peopleKey = () => sortedPeople().map(p => `${p.id}:${p.role}`).join('|');
+
+function renderCount() {
+  if (!people.length) return;
+  $('count').textContent = people.length > 1 ? t('members_count', { n: people.length }) : t('alone');
+}
+
+// Chỉ dựng lại iframe khi thành viên hoặc vai trò thay đổi, tránh nhấp nháy
 function renderPeople() {
-  const ids = people.map(p => p.id).join('|');
-  if (ids === shownIds) return;
-  shownIds = ids;
+  const key = peopleKey();
+  if (key === shownIds) return;
+  shownIds = key;
   const box = $('people');
   box.textContent = '';
-  people.slice(0, MAX_AVATARS).forEach(({ id }, n) => {
-    const wrap = document.createElement('span');
-    wrap.className = 'av';
+  sortedPeople().slice(0, MAX_AVATARS).forEach(({ id }, n) => {
+    const wrap = avatar(id, '34px');
     wrap.style.setProperty('--n', n);
-    const frame = document.createElement('iframe');
-    frame.title = 'Ảnh đại diện';
-    frame.src = `${PARENT}/external-app-client.html?${new URLSearchParams({ type: 'avatar', id, width: '34px', height: '34px' })}`;
-    frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');
-    wrap.append(frame);
     box.append(wrap);
   });
   if (people.length > MAX_AVATARS) {
@@ -305,8 +360,89 @@ function renderPeople() {
     more.textContent = `+${people.length - MAX_AVATARS}`;
     box.append(more);
   }
-  $('count').textContent = people.length > 1 ? `${people.length} người học cùng` : 'Chỉ có bạn';
+  $('members-btn').hidden = !people.length;
+  renderCount();
+  if ($('members').classList.contains('open')) renderMembers();
 }
+
+function renderMembers() {
+  const list = $('mlist');
+  list.textContent = '';
+  sortedPeople().forEach(({ id, role }) => {
+    const item = document.createElement('li');
+    const info = document.createElement('span');
+    info.className = 'minfo';
+    const name = document.createElement('span');
+    name.className = 'mname';
+    name.append(profileFrame('name', id, {
+      color: '#2a1d1a', fontSize: '16px', fontWeight: '600', lineHeight: '24px',
+      whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+    }));
+    info.append(name);
+    if (id === me.id) {
+      const you = document.createElement('span');
+      you.className = 'you';
+      you.dataset.i18n = 'you';
+      you.textContent = t('you');
+      info.append(you);
+    }
+    const badge = document.createElement('span');
+    const key = role === 'OWNER' ? 'owner' : 'guest';
+    badge.className = `badge ${key}`;
+    badge.dataset.i18n = key;
+    badge.textContent = t(key);
+    item.append(avatar(id, '40px'));
+    item.append(info);
+    item.append(badge);
+    list.append(item);
+  });
+}
+
+function openMembers() {
+  renderMembers();
+  $('members').classList.add('open');
+  $('members').setAttribute('aria-hidden', 'false');
+  setTimeout(() => $('mclose').focus(), 50);
+}
+
+function closeMembers() {
+  if (!$('members').classList.contains('open')) return;
+  $('members').classList.remove('open');
+  $('members').setAttribute('aria-hidden', 'true');
+  $('members-btn').focus();
+}
+
+$('members-btn').onclick = openMembers;
+$('mclose').onclick = closeMembers;
+$('mscrim').onclick = closeMembers;
+
+// Đổi ngôn ngữ: chỉ thay chữ, không tải lại avatar
+function applyLang() {
+  document.documentElement.lang = lang;
+  document.title = t('title');
+  document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = t(el.dataset.i18n); });
+  document.querySelectorAll('[data-i18n-aria]').forEach(el => el.setAttribute('aria-label', t(el.dataset.i18nAria)));
+  PHASES.forEach(p => {
+    $(`minus-${p}`).setAttribute('aria-label', t('dec', { phase: t(p) }));
+    $(`plus-${p}`).setAttribute('aria-label', t('inc', { phase: t(p) }));
+  });
+  document.querySelectorAll('[data-lang]').forEach(chip => {
+    const on = chip.dataset.lang === lang;
+    chip.classList.toggle('on', on);
+    chip.setAttribute('aria-checked', String(on));
+  });
+  renderCount();
+  render();
+  if ($('sheet').classList.contains('open')) renderSettings();
+}
+
+document.querySelectorAll('[data-lang]').forEach(chip => {
+  chip.onclick = () => {
+    lang = chip.dataset.lang;
+    store.set(LANG_KEY, lang);
+    applyLang();
+  };
+});
 
 // ========================
 // Cài đặt
@@ -315,7 +451,7 @@ let lastFocus = null;
 function renderSettings() {
   PHASES.forEach(p => {
     const [lo, hi] = LIMITS[p];
-    $(`v-${p}`).textContent = `${state.mins[p]} phút`;
+    $(`v-${p}`).textContent = t('minutes', { n: state.mins[p] });
     $(`minus-${p}`).disabled = !isOwner() || state.mins[p] <= lo;
     $(`plus-${p}`).disabled = !isOwner() || state.mins[p] >= hi;
   });
@@ -323,7 +459,7 @@ function renderSettings() {
   $('sw').classList.toggle('on', chimeOn);
   $('sw').setAttribute('aria-checked', String(chimeOn));
   $('chips').classList.toggle('off', !chimeOn);
-  document.querySelectorAll('.chip').forEach(chip => {
+  document.querySelectorAll('[data-chime]').forEach(chip => {
     const on = chip.dataset.chime === chimeName;
     chip.classList.toggle('on', on);
     chip.setAttribute('aria-checked', String(on));
@@ -348,7 +484,9 @@ $('gear').onclick = openSheet;
 $('close').onclick = closeSheet;
 $('scrim').onclick = closeSheet;
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && $('sheet').classList.contains('open')) closeSheet();
+  if (event.key !== 'Escape') return;
+  if ($('sheet').classList.contains('open')) closeSheet();
+  closeMembers();
 });
 
 // Nút +/-: giữ để tăng giảm nhanh
@@ -398,7 +536,7 @@ $('sw').onclick = () => {
   if (chimeOn) playChime().catch(() => {});
 };
 
-document.querySelectorAll('.chip').forEach(chip => {
+document.querySelectorAll('[data-chime]').forEach(chip => {
   chip.onclick = () => {
     chimeName = chip.dataset.chime;
     chime.src = `sounds/${chimeName}.mp3`;
@@ -440,7 +578,14 @@ function nextPhase() {
   if (state.running) state.endAt = Date.now() + state.left;
 }
 
+// Khách xin trạng thái cho tới khi đồng bộ được
+function sayHello() {
+  lastHello = Date.now();
+  send(people.filter(p => p.role === 'OWNER').map(p => p.id).join('|'), { type: 'HELLO' });
+}
+
 function tick() {
+  if (ready && !isOwner() && !synced && Date.now() - lastHello >= 1500) sayHello();
   // Mỗi máy tự chuyển chặng, nên OWNER rời đi đồng hồ vẫn đúng
   if (ready && state.running && remaining() <= 0) {
     nextPhase();
@@ -471,6 +616,7 @@ window.addEventListener('message', event => {
     minimized = data === 'MINIMIZED';
     chime.muted = minimized;
     if (minimized) {
+      closeMembers();
       chime.pause();
       chime.currentTime = 0;
     }
@@ -484,7 +630,7 @@ window.addEventListener('message', event => {
       markSynced();
       broadcast();
     } else {
-      send(people.filter(p => p.role === 'OWNER').map(p => p.id).join('|'), { type: 'HELLO' });
+      sayHello();
     }
   }
   if (cmd === 'MESSAGE' && ready && data && typeof data === 'object') {
@@ -541,9 +687,11 @@ $('tabs').querySelectorAll('button').forEach(btn => {
 
 setInterval(tick, 250);
 setInterval(broadcast, 5000);
-render();
+applyLang();
 // Do not retry READY: the protocol requires a single initialization message.
 const connectionTimeout = setTimeout(() => {
-  if (!ready) $('who').textContent = 'Không kết nối được với Free4Talk';
+  if (ready) return;
+  connectFailed = true;
+  renderWho();
 }, 10000);
 post({ cmd: 'READY' });

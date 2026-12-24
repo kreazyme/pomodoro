@@ -91,9 +91,15 @@
   new MutationObserver(records => {
     records.forEach(r => r.addedNodes.forEach(node => {
       if (!(node instanceof HTMLElement)) return;
-      node.querySelectorAll('iframe').forEach(frame => {
-        const id = new URL(frame.src).searchParams.get('id') || '?';
+      const frames = node.matches('iframe') ? [node] : node.querySelectorAll('iframe');
+      frames.forEach(frame => {
+        const url = new URL(frame.src);
+        const id = url.searchParams.get('id') || '?';
         const holder = frame.parentElement;
+        if (url.searchParams.get('type') === 'name') {
+          holder.textContent = { me: 'Duc', host: 'Chi', u2: 'Lan', u3: 'Minh', u4: 'Alex' }[id] || id;
+          return;
+        }
         holder.style.background = hues[(id.charCodeAt(id.length - 1) || 0) % hues.length];
         holder.style.color = '#3a2a26';
         holder.style.display = 'grid';

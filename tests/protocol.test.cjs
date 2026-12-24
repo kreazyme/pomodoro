@@ -28,7 +28,7 @@ function harness() {
   const parent = { postMessage(msg, target) { messages.push({ msg, target }); } };
   let audio;
   const document = { getElementById: get, body: makeEl(), addEventListener() {},
-    createElement: makeEl, querySelectorAll: () => [] };
+    createElement: makeEl, querySelectorAll: () => [], documentElement: {} };
   const window = { parent, matchMedia: () => ({matches: true}), addEventListener: (type, fn) => handlers[type] = fn };
   const context = vm.createContext({ document, window, URLSearchParams, getComputedStyle: () => ({getPropertyValue: () => '#fff'}),
     localStorage: {getItem: k => storage.get(k) ?? null, setItem: (k,v) => storage.set(k,v)},
@@ -105,6 +105,32 @@ test('minimized mode stops active playback and prevents new sound', async () => 
 test('connection timeout reports failure without resending READY', () => {
   const h=harness();
   h.timers.at(-1)();
-  assert.match(h.get('who').textContent,/Không kết nối/);
+  assert.match(h.get('who').textContent,/Can't connect/);
   assert.equal(h.messages.length,1);
+});
+
+test('language defaults to English and switches to Vietnamese', () => {
+  const h=harness(); h.init('OWNER');
+  assert.equal(h.get('who').textContent,"You're the owner");
+  h.evaluate("lang='vi'; applyLang()");
+  assert.equal(h.get('who').textContent,'Bạn là chủ phiên');
+});
+
+test('member list shows owner first with a role for everyone', () => {
+  const h=harness(); h.init('GUEST');
+  h.get('members-btn').onclick();
+  const rows=h.get('mlist').children;
+  assert.deepEqual(rows.map(li=>li.children.at(-1).textContent),['Owner','Guest']);
+});
+
+test('guest keeps asking for state until synced', () => {
+  const h=harness(); h.init('GUEST');
+  const hellos=()=>h.messages.filter(m=>m.msg.data?.type==='HELLO').length;
+  assert.equal(h.get('who').textContent,'Syncing with owner…');
+  h.evaluate('lastHello=0; tick()');
+  assert.equal(hellos(),2);
+  h.receive('MESSAGE',{type:'STATE',state:{phase:'focus',done:0,running:false,left:1500000,mins:{focus:25,short:5,long:15}}},'peer');
+  h.evaluate('lastHello=0; tick()');
+  assert.equal(hellos(),2);
+  assert.equal(h.get('who').textContent,'Synced with owner');
 });
